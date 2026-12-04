@@ -12,14 +12,15 @@
 
 ## 登记与来件
 
-- `initial` 接收 `id`、`activeFrom`、`sites`。场站含 `id` 和 `segments`。每个网段有 `id`、`requireDefault`、`heartbeatSeconds` 及 `prefixes`、`routers`、`neighbors`、`collectors`。前缀声明 `cidr`、`autonomous`、`required`，路由器登记 `id`、`port`、链路本地 `address`、`mac`、`default` 与允许通告的 `prefixes`。登记邻居含 `id`、`port`、`address`、`mac` 和 `required`；采集端含 `id`、`ports`、`kinds`、`maxAgeSeconds`。
-- `capture` 接收 `id`、站点/网段二元组 `scope` 及 `entries`。每项除了 `id`、`collector`、`port`、`kind`、`capturedAt`，还提供 `body`。通告 `advertisement` 的属性为 `source`、`mac`、`hopLimit`、`routerSeconds`、`preference`、`prefixes`。每个前缀注明 `prefix`、`validSeconds`、`preferredSeconds`、`autonomous` 和 `onLink`。邻居 `neighbor` 含 `address`、`mac`、`state`（present 或 gone）。心跳 `heartbeat` 含 `healthy` 和采集端记录的 `sequence`。
-- 只在来件中逐条核对采集端的端口、站点与类别权限。批次中出现无法授权或重复编号的条目时，会整体拒收。格式与来源符合归档合同但违反现行首跳政策的观察，仍保留为异常证据。相同输入反复提交不会追加历史。同批中可收录在不同政策期采集的观察，各自按实际采集生效时刻归档。
+- `initial` 接收 `id`、`activeFrom`、`sites`。场站含 `id` 和 `segments`。每个网段有 `id`、`requireDefault`、`heartbeatSeconds` 及 `prefixes`、`routers`、`neighbors`、`collectors`，可选 `resolvers`。前缀声明 `cidr`、`autonomous`、`required`，路由器登记 `id`、`port`、链路本地 `address`、`mac`、`default` 与允许通告的 `prefixes`，可选 `dns` 表示是否获准发布 RDNSS 解析器建议。`resolvers` 逐条登记可接受的解析器 `address` 与服务的终端 `purposes`，登记了解析器的网段至少要有一台 `dns` 获准路由器。登记邻居含 `id`、`port`、`address`、`mac` 和 `required`；采集端含 `id`、`ports`、`kinds`、`maxAgeSeconds`。
+- `capture` 接收 `id`、站点/网段二元组 `scope` 及 `entries`。每项除了 `id`、`collector`、`port`、`kind`、`capturedAt`，还提供 `body`。通告 `advertisement` 的属性为 `source`、`mac`、`hopLimit`、`routerSeconds`、`preference`、`prefixes`，可选 `dns`（本地合成的 RDNSS 摘要，不含任何 DNS 请求）。每个前缀注明 `prefix`、`validSeconds`、`preferredSeconds`、`autonomous` 和 `onLink`。每条 RDNSS 含解析器 `address` 与 `lifetimeSeconds`，零期限表示撤回该建议；工具只接受全局或唯一本地单播地址，期限与路由、前缀期限相互独立。邻居 `neighbor` 含 `address`、`mac`、`state`（present 或 gone）。心跳 `heartbeat` 含 `healthy` 和采集端记录的 `sequence`。
+- 只在来件中逐条核对采集端的端口、站点与类别权限。批次中出现无法授权或重复编号的条目时，会整体拒收。格式与来源符合归档合同但违反现行首跳政策的观察，仍保留为异常证据。相同输入反复提交不会追加历史。同批中可收录在不同政策期采集的观察，各自按实际采集生效时刻归档。RDNSS 只按本网段登记的解析器地址核对：未获准 `dns` 的路由器发布建议记 `dns_not_permitted`，建议了未登记地址记 `resolver_not_registered:<地址>` 并在 `dns.extras` 留痕；同名服务或其他网段的建议不能替代本段证据。
 
 ## 核验与处置
 
 - `status` 根据 `scope` 核验网段，`region` 汇总场站或全域。可提供 `reference` 和 `knownAt`，区分采集时刻与系统何时知道。默认只使用参考时间已经收到的证据。需有当前健康心跳、获准的默认路由、必需前缀和对应邻居才能报告 ready。明确异常为 blocked，采集条件无法确认时为 unobserved，仍缺必要运行证据时为 incomplete。路由器零有效期仅撤回该默认路由；有单独期限的前缀到期前仍可保留。前缀优选和可用期分开。对同一目标在同刻互相矛盾的采集，保留冲突并等待更新，不能按入库先后选一个。
-- `timeline` 使用 `scope`、`start`、`end` 查询历史。它按当时已经收录的材料与各期限变化划分状态。`horizon` 查询已知观察能支持网段到什么时间，`district-horizon` 对各网段按最早缺口排序。两者以当前无更多来件为假设，使用 `end` 和可选 `start`。已批准的政策生效后需要新证据，预估不会自动为新政策担保。
+- `status` 与 `timeline` 的 `dns` 段按登记解析器汇总 RDNSS 承诺：`resolvers` 给出每个可接受解析器的状态（active、withdrawn、superseded、expired、stale、conflict、missing）、有效截止 `until` 与各发布路由器证据；`purposes` 为每类终端登记当前仍可接受的解析器及有效范围，未覆盖时在 `gaps` 记 `resolver_purpose:<状态>`。关闭默认路由（`routerSeconds` 为零）不会撤回仍在期限内的 DNS 建议，撤回 DNS 建议（`lifetimeSeconds` 为零或后续通告不再携带该选项）也不影响已有路由和前缀；同刻互相矛盾的 RDNSS 保留为 `dns_conflict`。更换解析服务时，新建议已获准却不能覆盖旧终端用途的，`purposes` 继续显示必须维持的原承诺与缺口。
+- `timeline` 使用 `scope`、`start`、`end` 查询历史。它按当时已经收录的材料与各期限变化划分状态。`horizon` 查询已知观察能支持网段到什么时间，`district-horizon` 对各网段按最早缺口排序。两者以当前无更多来件为假设，使用 `end` 和可选 `start`。RDNSS 期限短于路由期限时，`horizon` 会在路由缺口之前标出受影响的终端用途及 `resolver_purpose:expired` 预估。已批准的政策生效后需要新证据，预估不会自动为新政策担保。
 - `inventory` 查场站登记清单，`ports` 查某个交换口的设备许可、采集端和运行状态。`observation` 按 `id` 查一条证据。`evidence` 按 `scope`、`from`、`to` 查询采集时间区间，可按 `kind`、`policy` 或 `collector` 筛选。分页沿用响应中的 `reference` 并把 `next` 传为 `after`。`reasoning` 给出当前或历史状态实际引用了哪些来件和所承担的用途。
 - `proposal` 使用 `id`、`operator`、`expectedPolicy` 与完整 `candidate` 预览政策影响。另一位操作员使用 `review`，提交 `id`、`operator`、`decision`（approve 或 reject）及预览 `digest`。政策不能追溯生效。影响被新来件改变时，旧批准不成立。预览仅用于比较，正式新政策需要重新取证。
 - `incident` 使用 `id`、`scope`、异常的 `code`、`key`、`owner` 和 `operator` 登记实际发现。`incident-resolve` 使用 `id`、`operator`、`decision`（recovered 或 closed）与 `note`。确认恢复要求网段现行就绪并有登记以后采集的业务证据。closed 只记录办结理由。`proposal-status` 和 `incident-status` 按编号查询。

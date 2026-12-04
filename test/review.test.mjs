@@ -100,12 +100,15 @@ test('history captures collection, advertisement and neighbor deadline changes',
   run('capture', packet('first', [router('ad', 3, { routerSeconds: 70, prefixes: [prefix({ preferredSeconds: 15, validSeconds: 22 })] }),
     neighbor('host', 3), heartbeat('beat', 3)]), 5);
   const history = run('timeline', { scope: main, start: stamp(-4), end: stamp(70) }, 70);
-  assert.deepEqual(history.periods.map(({ start }) => start), [-4, 0, 5, 18, 25, 48].map(stamp));
+  assert.deepEqual(history.periods.map(({ start }) => start), [-4, 0, 5, 18, 25, 48, 63].map(stamp));
   assert.deepEqual(history.periods.map(({ decision }) => decision.state),
-    ['not_registered', 'unobserved', 'ready', 'incomplete', 'incomplete', 'unobserved']);
+    ['not_registered', 'unobserved', 'ready', 'incomplete', 'incomplete', 'unobserved', 'unobserved']);
   assert.equal(history.periods[3].decision.prefixes[0].kind, 'deprecated');
   assert.equal(history.periods[4].decision.neighbors[0].kind, 'prefix_unavailable');
   assert.equal(history.periods[5].decision.collection, 'gap');
+  assert.deepEqual(history.periods[5].decision.dns.purposes.map(({ kind }) => kind), ['covered', 'covered']);
+  assert.deepEqual(history.periods[6].decision.dns.purposes.map(({ kind }) => kind),
+    ['resolver_purpose:expired', 'resolver_purpose:expired'].map((code) => code.split(':')[1]));
   assert.throws(() => run('timeline', { scope: main, start: stamp(9), end: stamp(17) }, 16),
     { code: 'history_bounds' });
 });

@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { annex, main, neighbor, packet, policy, ready, stamp, terminal, unknownMAC } from './lab.mjs';
+import { annex, legacyResolver, main, neighbor, nextResolver, packet, policy, rdnss, ready,
+  router, stamp, terminal, unknownMAC } from './lab.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'townlink-demo-'));
 const file = join(directory, 'verified.sqlite');
@@ -31,10 +32,26 @@ try {
   assert.equal(invoke('status', { scope: annex }, 11).state, 'unobserved');
   const history = invoke('timeline', { scope: main, start: stamp(1), end: stamp(12) }, 12);
   assert.deepEqual(history.periods.map(({ decision }) => decision.state), ['unobserved', 'ready', 'blocked', 'ready']);
-  const verified = invoke('verify', {}, 12);
-  assert.equal(verified.sequence, 6);
+  invoke('capture', packet('resolver-cutover', [router('cutover-router', 13, {
+    routerSeconds: 0, prefixes: [], dns: [rdnss(nextResolver, 40)],
+  })]), 13);
+  const cutover = invoke('status', { scope: main }, 14);
+  assert.equal(cutover.defaultRoutes[0].kind, 'withdrawn');
+  assert.deepEqual(cutover.gaps.map((gap) => gap.code).filter((code) => code.startsWith('resolver_purpose:')),
+    ['resolver_purpose:superseded']);
+  assert.equal(cutover.dns.purposes.find((entry) => entry.purpose === 'kiosk').kind, 'covered');
+  invoke('capture', packet('resolver-keep-legacy', [router('dual-router', 15, {
+    dns: [rdnss(legacyResolver, 40), rdnss(nextResolver, 40)],
+  })]), 15);
+  const maintained = invoke('status', { scope: main }, 16);
+  assert.deepEqual(maintained.dns.purposes.map((entry) => entry.kind), ['covered', 'covered']);
+  const forecast = invoke('horizon', { scope: main, end: stamp(40) }, 16);
+  assert.equal(forecast.spans[0].dns.every((entry) => entry.kind === 'covered'), true);
+  const verified = invoke('verify', {}, 16);
+  assert.equal(verified.sequence, 8);
   console.log(JSON.stringify({ initial: initial.state, detected: alert.state, recovered: resolution.decision,
-    historicalStates: history.periods.length, verifiedOperations: verified.sequence }));
+    historicalStates: history.periods.length, cutoverGap: cutover.gaps.length,
+    maintainedPurposes: maintained.dns.purposes.length, verifiedOperations: verified.sequence }));
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
